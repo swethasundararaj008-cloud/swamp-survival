@@ -122,7 +122,81 @@ const LEVELS = [
     ],
     tip: "TIP: Collect supplies for stamina. Step on the plate, then press E near the lever."
   },
-  { name: "Cypress Hollow", objective: "Coming soon", requiredFireflies: 5 },
+  {
+    name: "Cypress Hollow",
+    objective: "Collect 3 fireflies and navigate the fog to the exit.",
+    requiredFireflies: 3,
+    playerStart: { x: 60, y: 270 },
+    exit: { x: 890, y: 320, radius: 34 },
+    fireflies: [
+      { x: 200, y: 270 },
+      { x: 500, y: 310 },
+      { x: 780, y: 320 }
+    ],
+    enemies: [],
+    resources: [],
+    safeZones: [
+      { x: 60, y: 270, radius: 42, label: "START SAFE ZONE" },
+      { x: 890, y: 320, radius: 42, label: "EXIT SAFE ZONE" }
+    ],
+    paths: [
+      { x: 30, y: 255, width: 180, height: 30 },
+      { x: 180, y: 155, width: 30, height: 130 },
+      { x: 180, y: 155, width: 295, height: 30 },
+      { x: 445, y: 155, width: 30, height: 170 },
+      { x: 445, y: 295, width: 175, height: 30 },
+      { x: 590, y: 205, width: 30, height: 120 },
+      { x: 590, y: 205, width: 180, height: 30 },
+      { x: 740, y: 205, width: 30, height: 130 },
+      { x: 740, y: 305, width: 180, height: 30 }
+    ],
+    water: [
+      { x: 0, y: 70, width: 155, height: 155, kind: "water", deep: true },
+      { x: 235, y: 70, width: 185, height: 155, kind: "water", deep: true },
+      { x: 500, y: 70, width: 175, height: 155, kind: "water", deep: true },
+      { x: 795, y: 70, width: 165, height: 155, kind: "water", deep: true },
+      { x: 0, y: 345, width: 155, height: 155, kind: "water", deep: true },
+      { x: 235, y: 345, width: 185, height: 155, kind: "water", deep: true },
+      { x: 500, y: 345, width: 175, height: 155, kind: "water", deep: true },
+      { x: 795, y: 345, width: 165, height: 155, kind: "water", deep: true }
+    ],
+    rocks: [
+      { x: 155, y: 225, radius: 26, kind: "rock" },
+      { x: 225, y: 205, radius: 22, kind: "rock" },
+      { x: 420, y: 245, radius: 24, kind: "rock" },
+      { x: 510, y: 235, radius: 28, kind: "rock" },
+      { x: 670, y: 255, radius: 24, kind: "rock" },
+      { x: 815, y: 235, radius: 26, kind: "rock" }
+    ],
+    grass: [
+      { x: 155, y: 70, width: 80, height: 155 },
+      { x: 420, y: 70, width: 80, height: 155 },
+      { x: 675, y: 70, width: 120, height: 155 },
+      { x: 155, y: 345, width: 80, height: 155 },
+      { x: 420, y: 345, width: 80, height: 155 },
+      { x: 675, y: 345, width: 120, height: 155 }
+    ],
+    thickGrass: [
+      { x: 25, y: 235, width: 125, height: 70 },
+      { x: 305, y: 205, width: 115, height: 80 },
+      { x: 480, y: 235, width: 90, height: 75 },
+      { x: 620, y: 250, width: 95, height: 75 }
+    ],
+    mud: [],
+    dangerousZones: [],
+    switches: [],
+    blockedPaths: [],
+    fog: {
+      opacity: 0.42,
+      patches: [
+        { x: 140, y: 110, radius: 90 },
+        { x: 365, y: 250, radius: 115 },
+        { x: 620, y: 95, radius: 105 },
+        { x: 820, y: 365, radius: 100 }
+      ]
+    },
+    tip: "TIP: Follow the narrow wooden route. Thick grass slows you; fog hides the terrain."
+  },
   { name: "The Sunken Ruins", objective: "Coming soon", requiredFireflies: 6 },
   { name: "Heart of the Swamp", objective: "Coming soon", requiredFireflies: 7 }
 ];
@@ -185,7 +259,7 @@ class Player {
     this.isRunning = false;
   }
 
-  update(deltaTime, input, obstacles, paths, mud, activeSwitches) {
+  update(deltaTime, input, obstacles, paths, mud, activeSwitches, thickGrass) {
     let dx = 0;
     let dy = 0;
     if (input.isDown("arrowleft", "a")) dx -= 1;
@@ -217,7 +291,14 @@ class Player {
       this.y > area.y &&
       this.y < area.y + area.height
     );
-    const movementSpeed = (this.isRunning ? this.runSpeed : this.speed) * (inMud ? 0.55 : 1);
+    const inThickGrass = thickGrass.some((area) =>
+      this.x > area.x &&
+      this.x < area.x + area.width &&
+      this.y > area.y &&
+      this.y < area.y + area.height
+    );
+    const terrainMultiplier = inMud ? 0.55 : inThickGrass ? 0.48 : 1;
+    const movementSpeed = (this.isRunning ? this.runSpeed : this.speed) * terrainMultiplier;
     const targetX = dx * movementSpeed;
     const targetY = dy * movementSpeed;
     const acceleration = dx || dy ? this.acceleration : this.friction;
@@ -414,7 +495,7 @@ class Game {
 
     startButton.addEventListener("click", () => {
       if (this.state === "finished" && this.nextLevel) {
-        this.loadLevel(1);
+        this.loadLevel(this.currentLevelIndex + 1);
         this.start();
       } else if (this.state === "finished") this.restart();
       else this.start();
@@ -478,7 +559,8 @@ class Game {
       obstacles,
       config.paths,
       config.mud || [],
-      this.activeSwitches
+      this.activeSwitches,
+      config.thickGrass || []
     );
     this.updateSwitches(config);
     this.enemies.forEach((enemy) => enemy.update(deltaTime));
@@ -522,7 +604,7 @@ class Game {
       this.finish(
         true,
         `${config.name} complete!`,
-        this.currentLevelIndex === 0,
+        this.currentLevelIndex < LEVELS.length - 1,
         config.timeLimit ? Math.ceil(this.timeRemaining) : null
       );
     }
@@ -558,7 +640,9 @@ class Game {
         `${message} Time remaining: ${timeLeft}s`;
     }
     this.nextLevel = nextLevel;
-    startButton.textContent = nextLevel ? "Enter Level 2" : won ? "Play Again" : "Try Again";
+    startButton.textContent = nextLevel
+      ? `Enter Level ${this.currentLevelIndex + 2}`
+      : won ? "Play Again" : "Try Again";
   }
 
   draw() {
@@ -577,6 +661,7 @@ class Game {
     config.safeZones.forEach((zone) => this.drawSafeZone(zone));
     config.paths.forEach((path) => this.drawPath(path));
     config.rocks.forEach((rock) => this.drawRock(rock));
+    (config.thickGrass || []).forEach((grass) => this.drawThickGrass(grass));
     if (config.exit) this.drawExit(config.exit);
     else this.drawShrine(config.shrine);
     this.fireflies.forEach((firefly) => {
@@ -587,6 +672,7 @@ class Game {
     });
     this.enemies.forEach((enemy) => enemy.draw(context));
     this.player.draw(context);
+    if (config.fog) this.drawFog(config.fog);
     this.drawHud(config);
   }
 
@@ -616,7 +702,7 @@ class Game {
   }
 
   drawWater(rect) {
-    context.fillStyle = "#2b6d64";
+    context.fillStyle = rect.deep ? "#1f5557" : "#2b6d64";
     context.fillRect(rect.x, rect.y, rect.width, rect.height);
     context.strokeStyle = "rgba(177, 225, 194, 0.25)";
     context.lineWidth = 2;
@@ -626,6 +712,45 @@ class Game {
       context.quadraticCurveTo(rect.x + rect.width / 2, y - 8, rect.x + rect.width - 12, y);
       context.stroke();
     }
+  }
+
+  drawThickGrass(rect) {
+      context.fillStyle = "#315d35";
+      context.fillRect(rect.x, rect.y, rect.width, rect.height);
+      context.strokeStyle = "rgba(150, 191, 99, 0.48)";
+      context.lineWidth = 2;
+      for (let x = rect.x + 8; x < rect.x + rect.width; x += 15) {
+        for (let y = rect.y + 8; y < rect.y + rect.height; y += 18) {
+          context.beginPath();
+          context.moveTo(x, y + 6);
+          context.lineTo(x - 4, y - 5);
+          context.moveTo(x, y + 6);
+          context.lineTo(x + 5, y - 4);
+          context.stroke();
+        }
+      }
+  }
+
+  drawFog(fog) {
+      context.save();
+      context.fillStyle = `rgba(205, 221, 206, ${fog.opacity})`;
+      fog.patches.forEach((patch) => {
+        const gradient = context.createRadialGradient(
+          patch.x,
+          patch.y,
+          5,
+          patch.x,
+          patch.y,
+          patch.radius
+        );
+        gradient.addColorStop(0, "rgba(210, 225, 211, 0.82)");
+        gradient.addColorStop(1, "rgba(210, 225, 211, 0)");
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(patch.x, patch.y, patch.radius, 0, Math.PI * 2);
+        context.fill();
+      });
+      context.restore();
   }
 
   drawMud(rect) {
