@@ -61,12 +61,20 @@ class Player {
   constructor(config) {
     this.radius = 15;
     this.speed = 188;
+    this.acceleration = 880;
+    this.friction = 1050;
+    this.velocityX = 0;
+    this.velocityY = 0;
+    this.facing = "down";
+    this.animationTime = 0;
     this.reset(config.playerStart);
   }
 
   reset(start) {
     this.x = start.x;
     this.y = start.y;
+    this.velocityX = 0;
+    this.velocityY = 0;
   }
 
   update(deltaTime, input, obstacles) {
@@ -83,13 +91,36 @@ class Player {
       dy *= diagonalScale;
     }
 
-    const nextX = this.x + dx * this.speed * deltaTime;
-    const nextY = this.y + dy * this.speed * deltaTime;
+    const targetX = dx * this.speed;
+    const targetY = dy * this.speed;
+    const acceleration = dx || dy ? this.acceleration : this.friction;
+    this.velocityX = this.approach(this.velocityX, targetX, acceleration * deltaTime);
+    this.velocityY = this.approach(this.velocityY, targetY, acceleration * deltaTime);
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      this.facing = dx < 0 ? "left" : "right";
+    } else if (dy !== 0) {
+      this.facing = dy < 0 ? "up" : "down";
+    }
+
+    const isMoving = dx !== 0 || dy !== 0;
+    if (isMoving) this.animationTime += deltaTime;
+
+    const nextX = this.x + this.velocityX * deltaTime;
+    const nextY = this.y + this.velocityY * deltaTime;
     if (!this.collides(nextX, this.y, obstacles)) this.x = nextX;
+    else this.velocityX = 0;
     if (!this.collides(this.x, nextY, obstacles)) this.y = nextY;
+    else this.velocityY = 0;
 
     this.x = Math.max(this.radius, Math.min(GAME_WIDTH - this.radius, this.x));
     this.y = Math.max(this.radius, Math.min(GAME_HEIGHT - this.radius, this.y));
+  }
+
+  approach(current, target, change) {
+    if (current < target) return Math.min(current + change, target);
+    if (current > target) return Math.max(current - change, target);
+    return target;
   }
 
   collides(x, y, obstacles) {
@@ -104,21 +135,79 @@ class Player {
   draw(ctx) {
     ctx.save();
     ctx.translate(this.x, this.y);
-    ctx.fillStyle = "#d9ef77";
+    ctx.imageSmoothingEnabled = false;
+
+    ctx.fillStyle = "rgba(5, 20, 14, 0.28)";
     ctx.beginPath();
-    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.ellipse(0, 14, 13, 5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#17301f";
-    ctx.beginPath();
-    ctx.arc(-5, -3, 2.5, 0, Math.PI * 2);
-    ctx.arc(5, -3, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#17301f";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 3, 6, 0.15, Math.PI - 0.15);
-    ctx.stroke();
+
+    const moving = Math.abs(this.velocityX) + Math.abs(this.velocityY) > 8;
+    const frame = moving ? Math.floor(this.animationTime * 8) % 2 : 0;
+    const side = this.facing === "left" ? -1 : 1;
+    ctx.scale(side * 2, 2);
+
+    if (this.facing === "left" || this.facing === "right") {
+      this.drawSideSprite(ctx, frame);
+    } else if (this.facing === "up") {
+      this.drawBackSprite(ctx, frame);
+    } else {
+      this.drawFrontSprite(ctx, frame);
+    }
     ctx.restore();
+  }
+
+  drawFrontSprite(ctx, frame) {
+    const legOffset = frame ? 1 : 0;
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(-4, 5 + legOffset, 3, 3);
+    ctx.fillRect(1, 5 + (frame ? 0 : 1), 3, 3);
+    ctx.fillStyle = "#d9ef77";
+    ctx.fillRect(-5, 0, 10, 6);
+    ctx.fillStyle = "#e4be77";
+    ctx.fillRect(-4, -5, 8, 6);
+    ctx.fillStyle = "#2d6a43";
+    ctx.fillRect(-5, -7, 10, 3);
+    ctx.fillRect(-6, -5, 12, 2);
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(-3, -3, 2, 2);
+    ctx.fillRect(1, -3, 2, 2);
+    ctx.fillStyle = "#f4d7a1";
+    ctx.fillRect(-1, 0, 2, 1);
+  }
+
+  drawBackSprite(ctx, frame) {
+    const legOffset = frame ? 1 : 0;
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(-4, 5 + legOffset, 3, 3);
+    ctx.fillRect(1, 5 + (frame ? 0 : 1), 3, 3);
+    ctx.fillStyle = "#d9ef77";
+    ctx.fillRect(-5, 0, 10, 6);
+    ctx.fillStyle = "#e4be77";
+    ctx.fillRect(-4, -5, 8, 6);
+    ctx.fillStyle = "#2d6a43";
+    ctx.fillRect(-5, -7, 10, 3);
+    ctx.fillRect(-6, -5, 12, 2);
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(-3, -2, 6, 2);
+  }
+
+  drawSideSprite(ctx, frame) {
+    const legOffset = frame ? 1 : 0;
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(-3, 5 + legOffset, 3, 3);
+    ctx.fillRect(1, 5 + (frame ? 0 : 1), 3, 3);
+    ctx.fillStyle = "#d9ef77";
+    ctx.fillRect(-4, 0, 9, 6);
+    ctx.fillStyle = "#e4be77";
+    ctx.fillRect(-3, -5, 8, 6);
+    ctx.fillStyle = "#2d6a43";
+    ctx.fillRect(-4, -7, 9, 3);
+    ctx.fillRect(-5, -5, 11, 2);
+    ctx.fillStyle = "#17301f";
+    ctx.fillRect(2, -3, 2, 2);
+    ctx.fillStyle = "#f4d7a1";
+    ctx.fillRect(4, 0, 2, 1);
   }
 }
 
