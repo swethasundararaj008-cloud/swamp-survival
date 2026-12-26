@@ -70,6 +70,12 @@ const LEVELS = [
     exit: { x: 890, y: 270, radius: 32 },
     fireflies: [],
     enemies: [],
+    resources: [
+      { type: "energy", x: 185, y: 270 },
+      { type: "stamina", x: 540, y: 270 },
+      { type: "energy", x: 765, y: 270 },
+      { type: "stamina", x: 835, y: 270 }
+    ],
     grass: [
       { x: 75, y: 90, width: 80, height: 120 },
       { x: 355, y: 90, width: 80, height: 120 },
@@ -112,7 +118,7 @@ const LEVELS = [
       { x: 710, y: 70, width: 145, height: 150, kind: "danger" },
       { x: 710, y: 335, width: 145, height: 145, kind: "danger" }
     ],
-    tip: "TIP: Step on the pressure plate, then press E near the wooden lever."
+    tip: "TIP: Collect supplies for stamina. Step on the plate, then press E near the lever."
   },
   { name: "Cypress Hollow", objective: "Coming soon", requiredFireflies: 5 },
   { name: "The Sunken Ruins", objective: "Coming soon", requiredFireflies: 6 },
@@ -399,6 +405,7 @@ class Game {
     this.fireflies = [];
     this.enemies = [];
     this.collected = 0;
+    this.resourcesCollected = { energy: 0, stamina: 0 };
     this.activeSwitches = new Set();
     this.loadLevel(0);
 
@@ -421,8 +428,10 @@ class Game {
     levelNumber.textContent = `${index + 1} / ${LEVELS.length}`;
     this.player = new Player(config);
     this.fireflies = config.fireflies.map((item) => ({ ...item, collected: false }));
+    this.resources = (config.resources || []).map((item) => ({ ...item, collected: false }));
     this.enemies = config.enemies.map((item) => new Enemy(item));
     this.collected = 0;
+    this.resourcesCollected = { energy: 0, stamina: 0 };
     this.activeSwitches.clear();
   }
 
@@ -467,6 +476,17 @@ class Game {
       if (!firefly.collected && this.distance(this.player, firefly) < 27) {
         firefly.collected = true;
         this.collected += 1;
+      }
+    });
+
+    this.resources.forEach((resource) => {
+      if (!resource.collected && this.distance(this.player, resource) < 27) {
+        resource.collected = true;
+        this.resourcesCollected[resource.type] += 1;
+        this.player.stamina = Math.min(
+          this.player.maxStamina,
+          this.player.stamina + (resource.type === "energy" ? 20 : 40)
+        );
       }
     });
 
@@ -533,6 +553,9 @@ class Game {
     else this.drawShrine(config.shrine);
     this.fireflies.forEach((firefly) => {
       if (!firefly.collected) this.drawFirefly(firefly);
+    });
+    this.resources.forEach((resource) => {
+      if (!resource.collected) this.drawResource(resource);
     });
     this.enemies.forEach((enemy) => enemy.draw(context));
     this.player.draw(context);
@@ -755,9 +778,26 @@ class Game {
     context.restore();
   }
 
+  drawResource(resource) {
+    context.save();
+    context.translate(resource.x, resource.y);
+    context.shadowBlur = 12;
+    context.shadowColor = resource.type === "energy" ? "#e8b45a" : "#85d6bb";
+    context.fillStyle = resource.type === "energy" ? "#e8b45a" : "#85d6bb";
+    context.fillRect(-9, -11, 18, 22);
+    context.fillStyle = "#17301f";
+    context.font = "700 14px system-ui";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(resource.type === "energy" ? "+" : "S", 0, 1);
+    context.restore();
+  }
+
   drawHud(config) {
+    const energyTotal = (config.resources || []).filter((item) => item.type === "energy").length;
+    const staminaTotal = (config.resources || []).filter((item) => item.type === "stamina").length;
     context.fillStyle = "rgba(5, 25, 17, 0.84)";
-    context.fillRect(18, 18, 250, 91);
+    context.fillRect(18, 18, 250, 108);
     context.fillStyle = "#e8f4dc";
     context.font = "700 15px system-ui";
     context.fillText(config.name, 34, 43);
@@ -772,6 +812,14 @@ class Game {
     context.fillRect(34, 94, 218, 8);
     context.fillStyle = this.player.stamina < 25 ? "#ef7869" : "#d9ef77";
     context.fillRect(34, 94, 218 * (this.player.stamina / this.player.maxStamina), 8);
+
+    context.fillStyle = "#b9ceaa";
+    context.font = "700 12px system-ui";
+    context.fillText(
+      `ENERGY ${this.resourcesCollected.energy}/${energyTotal}  ·  RECOVERY ${this.resourcesCollected.stamina}/${staminaTotal}`,
+      34,
+      119
+    );
 
     context.fillStyle = "rgba(5, 25, 17, 0.84)";
     context.fillRect(18, GAME_HEIGHT - 52, 470, 34);
