@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#10291d">
+    <title>Swamp Survival</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="game-header">
+        <div>
+          <p class="eyebrow">A single-screen canvas adventure</p>
+          <h1>Swamp Survival</h1>
+        </div>
+        <div class="level-badge" aria-live="polite">
+          <span>Level</span>
+          <strong id="level-number">1 / 5</strong>
+        </div>
+      </header>
+
+      <section class="canvas-wrap" aria-label="Swamp Survival game">
+        <canvas id="game-canvas" width="960" height="540">
+          Your browser does not support HTML5 Canvas.
+        </canvas>
+        <div class="screen-message" id="screen-message" aria-live="polite">
+          <h2>Survive the swamp</h2>
+          <p>Collect the fireflies and reach the old shrine.</p>
+          <button id="start-button" type="button">Begin Level 1</button>
+        </div>
+      </section>
+
+      <footer class="controls">
+        <p><kbd>WASD</kbd> or <kbd>Arrow Keys</kbd> to move</p>
+        <p><kbd>R</kbd> to restart</p>
+        <p class="hint">Avoid the alligators and stay out of the deep water.</p>
+      </footer>
+    </main>
+
+    <script src="game.js"></script>
+  </body>
+</html>

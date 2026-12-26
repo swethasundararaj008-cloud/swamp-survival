@@ -1,0 +1,347 @@
+"use strict";
+
+const canvas = document.getElementById("game-canvas");
+const context = canvas.getContext("2d");
+const levelNumber = document.getElementById("level-number");
+const screenMessage = document.getElementById("screen-message");
+const startButton = document.getElementById("start-button");
+
+const GAME_WIDTH = canvas.width;
+const GAME_HEIGHT = canvas.height;
+
+// Level data is isolated here so each of the five planned levels can be added
+// without changing the game loop or entity behavior.
+const LEVELS = [
+  {
+    name: "The First Crossing",
+    objective: "Collect 3 fireflies and reach the shrine.",
+    requiredFireflies: 3,
+    playerStart: { x: 82, y: 270 },
+    shrine: { x: 856, y: 270, radius: 38 },
+    fireflies: [
+      { x: 265, y: 140 },
+      { x: 498, y: 414 },
+      { x: 689, y: 167 }
+    ],
+    enemies: [
+      { x: 390, y: 256, radius: 19, patrolX: 310, patrolY: 256, speed: 68 },
+      { x: 635, y: 390, radius: 19, patrolX: 635, patrolY: 330, speed: 54 }
+    ],
+    water: [
+      { x: 155, y: 360, width: 220, height: 92 },
+      { x: 560, y: 78, width: 255, height: 65 }
+    ]
+  },
+  { name: "Mire of Whispers", objective: "Coming soon", requiredFireflies: 4 },
+  { name: "Cypress Hollow", objective: "Coming soon", requiredFireflies: 5 },
+  { name: "The Sunken Ruins", objective: "Coming soon", requiredFireflies: 6 },
+  { name: "Heart of the Swamp", objective: "Coming soon", requiredFireflies: 7 }
+];
+
+class Input {
+  constructor() {
+    this.keys = new Set();
+    window.addEventListener("keydown", (event) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) {
+        event.preventDefault();
+      }
+      this.keys.add(event.key.toLowerCase());
+    });
+    window.addEventListener("keyup", (event) => {
+      this.keys.delete(event.key.toLowerCase());
+    });
+  }
+
+  isDown(...keys) {
+    return keys.some((key) => this.keys.has(key));
+  }
+}
+
+class Player {
+  constructor(config) {
+    this.radius = 15;
+    this.speed = 188;
+    this.reset(config.playerStart);
+  }
+
+  reset(start) {
+    this.x = start.x;
+    this.y = start.y;
+  }
+
+  update(deltaTime, input, obstacles) {
+    let dx = 0;
+    let dy = 0;
+    if (input.isDown("arrowleft", "a")) dx -= 1;
+    if (input.isDown("arrowright", "d")) dx += 1;
+    if (input.isDown("arrowup", "w")) dy -= 1;
+    if (input.isDown("arrowdown", "s")) dy += 1;
+
+    if (dx && dy) {
+      const diagonalScale = Math.SQRT1_2;
+      dx *= diagonalScale;
+      dy *= diagonalScale;
+    }
+
+    const nextX = this.x + dx * this.speed * deltaTime;
+    const nextY = this.y + dy * this.speed * deltaTime;
+    if (!this.collides(nextX, this.y, obstacles)) this.x = nextX;
+    if (!this.collides(this.x, nextY, obstacles)) this.y = nextY;
+
+    this.x = Math.max(this.radius, Math.min(GAME_WIDTH - this.radius, this.x));
+    this.y = Math.max(this.radius, Math.min(GAME_HEIGHT - this.radius, this.y));
+  }
+
+  collides(x, y, obstacles) {
+    return obstacles.some((rect) =>
+      x + this.radius > rect.x &&
+      x - this.radius < rect.x + rect.width &&
+      y + this.radius > rect.y &&
+      y - this.radius < rect.y + rect.height
+    );
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.fillStyle = "#d9ef77";
+    ctx.beginPath();
+    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#17301f";
+    ctx.beginPath();
+    ctx.arc(-5, -3, 2.5, 0, Math.PI * 2);
+    ctx.arc(5, -3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#17301f";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 3, 6, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+class Enemy {
+  constructor(config) {
+    this.x = config.x;
+    this.y = config.y;
+    this.startX = config.x;
+    this.startY = config.y;
+    this.radius = config.radius;
+    this.patrolX = config.patrolX;
+    this.patrolY = config.patrolY;
+    this.speed = config.speed;
+    this.direction = horizontalDirection(config) ? 1 : -1;
+  }
+
+  update(deltaTime) {
+    const horizontal = Math.abs(this.patrolX - this.startX) > 10;
+    const axis = horizontal ? "x" : "y";
+    const target = horizontal ? this.patrolX : this.patrolY;
+    const start = horizontal ? this.startX : this.startY;
+    const current = horizontal ? this.x : this.y;
+
+    if (Math.abs(current - target) < 2) this.direction *= -1;
+    if (Math.abs(current - start) < 2) this.direction *= -1;
+    const movement = this.direction * this.speed * deltaTime;
+    if (horizontal) this.x += movement;
+    else this.y += movement;
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.fillStyle = "#263a29";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, this.radius + 8, this.radius, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#9fcf87";
+    ctx.beginPath();
+    ctx.arc(-7, -6, 3, 0, Math.PI * 2);
+    ctx.arc(7, -6, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function horizontalDirection(config) {
+  return config.patrolX >= config.x;
+}
+
+class Game {
+  constructor() {
+    this.input = new Input();
+    this.currentLevelIndex = 0;
+    this.state = "menu";
+    this.lastTime = 0;
+    this.fireflies = [];
+    this.enemies = [];
+    this.collected = 0;
+    this.loadLevel(0);
+
+    startButton.addEventListener("click", () => {
+      if (this.state === "finished") this.restart();
+      else this.start();
+    });
+    window.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() === "r") this.restart();
+    });
+    requestAnimationFrame((time) => this.loop(time));
+  }
+
+  loadLevel(index) {
+    this.currentLevelIndex = index;
+    const config = LEVELS[index];
+    levelNumber.textContent = `${index + 1} / ${LEVELS.length}`;
+    this.player = new Player(config);
+    this.fireflies = config.fireflies.map((item) => ({ ...item, collected: false }));
+    this.enemies = config.enemies.map((item) => new Enemy(item));
+    this.collected = 0;
+  }
+
+  start() {
+    this.state = "playing";
+    screenMessage.classList.add("hidden");
+  }
+
+  restart() {
+    this.loadLevel(this.currentLevelIndex);
+    this.start();
+  }
+
+  loop(time) {
+    const deltaTime = Math.min((time - this.lastTime) / 1000 || 0, 0.033);
+    this.lastTime = time;
+    if (this.state === "playing") this.update(deltaTime);
+    this.draw();
+    requestAnimationFrame((nextTime) => this.loop(nextTime));
+  }
+
+  update(deltaTime) {
+    const config = LEVELS[this.currentLevelIndex];
+    this.player.update(deltaTime, this.input, config.water);
+    this.enemies.forEach((enemy) => enemy.update(deltaTime));
+
+    this.fireflies.forEach((firefly) => {
+      if (!firefly.collected && this.distance(this.player, firefly) < 27) {
+        firefly.collected = true;
+        this.collected += 1;
+      }
+    });
+
+    const hitEnemy = this.enemies.some((enemy) =>
+      this.distance(this.player, enemy) < this.player.radius + enemy.radius
+    );
+    if (hitEnemy) this.finish(false, "The alligator got you!");
+
+    const shrine = config.shrine;
+    if (
+      this.collected >= config.requiredFireflies &&
+      this.distance(this.player, shrine) < shrine.radius
+    ) {
+      this.finish(true, "Level 1 complete!");
+    }
+  }
+
+  distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  finish(won, message) {
+    this.state = "finished";
+    screenMessage.classList.remove("hidden");
+    screenMessage.querySelector("h2").textContent = won ? "You survived!" : "Swamped!";
+    screenMessage.querySelector("p").textContent = message;
+    startButton.textContent = won ? "Play Again" : "Try Again";
+  }
+
+  draw() {
+    this.drawBackground();
+    const config = LEVELS[this.currentLevelIndex];
+    config.water.forEach((water) => this.drawWater(water));
+    this.drawShrine(config.shrine);
+    this.fireflies.forEach((firefly) => {
+      if (!firefly.collected) this.drawFirefly(firefly);
+    });
+    this.enemies.forEach((enemy) => enemy.draw(context));
+    this.player.draw(context);
+    this.drawHud(config);
+  }
+
+  drawBackground() {
+    const gradient = context.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+    gradient.addColorStop(0, "#2d6042");
+    gradient.addColorStop(1, "#163b2b");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    context.fillStyle = "rgba(148, 182, 105, 0.11)";
+    for (let x = 0; x < GAME_WIDTH; x += 52) {
+      context.beginPath();
+      context.arc(x, (x * 13) % 110, 25, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    context.strokeStyle = "rgba(204, 228, 144, 0.16)";
+    context.lineWidth = 2;
+    for (let i = 0; i < 13; i += 1) {
+      const x = 22 + i * 79;
+      context.beginPath();
+      context.moveTo(x, GAME_HEIGHT);
+      context.quadraticCurveTo(x - 18, 475, x + 7, 442);
+      context.stroke();
+    }
+  }
+
+  drawWater(rect) {
+    context.fillStyle = "#2b6d64";
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    context.strokeStyle = "rgba(177, 225, 194, 0.25)";
+    context.lineWidth = 2;
+    for (let y = rect.y + 18; y < rect.y + rect.height; y += 25) {
+      context.beginPath();
+      context.moveTo(rect.x + 12, y);
+      context.quadraticCurveTo(rect.x + rect.width / 2, y - 8, rect.x + rect.width - 12, y);
+      context.stroke();
+    }
+  }
+
+  drawShrine(shrine) {
+    context.fillStyle = "#8b8f67";
+    context.fillRect(shrine.x - 28, shrine.y - 17, 56, 43);
+    context.fillStyle = "#c4bd82";
+    context.beginPath();
+    context.moveTo(shrine.x - 38, shrine.y - 17);
+    context.lineTo(shrine.x, shrine.y - 48);
+    context.lineTo(shrine.x + 38, shrine.y - 17);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#2d3d31";
+    context.fillRect(shrine.x - 8, shrine.y + 3, 16, 23);
+  }
+
+  drawFirefly(firefly) {
+    context.save();
+    context.shadowBlur = 18;
+    context.shadowColor = "#e7f879";
+    context.fillStyle = "#e7f879";
+    context.beginPath();
+    context.arc(firefly.x, firefly.y, 7, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  drawHud(config) {
+    context.fillStyle = "rgba(5, 25, 17, 0.84)";
+    context.fillRect(18, 18, 250, 66);
+    context.fillStyle = "#e8f4dc";
+    context.font = "700 15px system-ui";
+    context.fillText(config.name, 34, 43);
+    context.fillStyle = "#b9ceaa";
+    context.font = "14px system-ui";
+    context.fillText(`Fireflies: ${this.collected} / ${config.requiredFireflies}`, 34, 68);
+  }
+}
+
+new Game();
