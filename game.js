@@ -61,6 +61,13 @@ class Player {
   constructor(config) {
     this.radius = 15;
     this.speed = 188;
+    this.runSpeed = 300;
+    this.maxStamina = 100;
+    this.stamina = this.maxStamina;
+    this.staminaDrain = 28;
+    this.staminaRecovery = 18;
+    this.exhausted = false;
+    this.isRunning = false;
     this.acceleration = 880;
     this.friction = 1050;
     this.velocityX = 0;
@@ -75,6 +82,9 @@ class Player {
     this.y = start.y;
     this.velocityX = 0;
     this.velocityY = 0;
+    this.stamina = this.maxStamina;
+    this.exhausted = false;
+    this.isRunning = false;
   }
 
   update(deltaTime, input, obstacles) {
@@ -91,8 +101,21 @@ class Player {
       dy *= diagonalScale;
     }
 
-    const targetX = dx * this.speed;
-    const targetY = dy * this.speed;
+    const isMoving = dx !== 0 || dy !== 0;
+    const wantsToRun = input.isDown("shift");
+    this.isRunning = isMoving && wantsToRun && !this.exhausted && this.stamina > 0;
+
+    if (this.isRunning) {
+      this.stamina = Math.max(0, this.stamina - this.staminaDrain * deltaTime);
+      if (this.stamina === 0) this.exhausted = true;
+    } else if (!isMoving) {
+      this.stamina = Math.min(this.maxStamina, this.stamina + this.staminaRecovery * deltaTime);
+      if (this.stamina === this.maxStamina) this.exhausted = false;
+    }
+
+    const movementSpeed = this.isRunning ? this.runSpeed : this.speed;
+    const targetX = dx * movementSpeed;
+    const targetY = dy * movementSpeed;
     const acceleration = dx || dy ? this.acceleration : this.friction;
     this.velocityX = this.approach(this.velocityX, targetX, acceleration * deltaTime);
     this.velocityY = this.approach(this.velocityY, targetY, acceleration * deltaTime);
@@ -103,7 +126,6 @@ class Player {
       this.facing = dy < 0 ? "up" : "down";
     }
 
-    const isMoving = dx !== 0 || dy !== 0;
     if (isMoving) this.animationTime += deltaTime;
 
     const nextX = this.x + this.velocityX * deltaTime;
@@ -423,13 +445,21 @@ class Game {
 
   drawHud(config) {
     context.fillStyle = "rgba(5, 25, 17, 0.84)";
-    context.fillRect(18, 18, 250, 66);
+    context.fillRect(18, 18, 250, 91);
     context.fillStyle = "#e8f4dc";
     context.font = "700 15px system-ui";
     context.fillText(config.name, 34, 43);
     context.fillStyle = "#b9ceaa";
     context.font = "14px system-ui";
     context.fillText(`Fireflies: ${this.collected} / ${config.requiredFireflies}`, 34, 68);
+
+    context.fillStyle = "#b9ceaa";
+    context.font = "700 12px system-ui";
+    context.fillText(this.player.isRunning ? "STAMINA · RUNNING" : "STAMINA", 34, 87);
+    context.fillStyle = "#263e31";
+    context.fillRect(34, 94, 218, 8);
+    context.fillStyle = this.player.stamina < 25 ? "#ef7869" : "#d9ef77";
+    context.fillRect(34, 94, 218 * (this.player.stamina / this.player.maxStamina), 8);
   }
 }
 
