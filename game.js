@@ -64,7 +64,7 @@ const LEVELS = [
   },
   {
     name: "Mire of Whispers",
-    objective: "Follow the safe wooden path to the exit.",
+    objective: "Activate both switches to open the blocked paths and reach the exit.",
     requiredFireflies: 0,
     playerStart: { x: 70, y: 270 },
     exit: { x: 890, y: 270, radius: 32 },
@@ -88,6 +88,14 @@ const LEVELS = [
       { x: 545, y: 155, width: 50, height: 140 },
       { x: 545, y: 155, width: 230, height: 50 }
     ],
+    switches: [
+      { type: "pressure", x: 340, y: 270, radius: 20, target: "gate-a" },
+      { type: "lever", x: 630, y: 270, radius: 24, target: "gate-b" }
+    ],
+    blockedPaths: [
+      { x: 400, y: 245, width: 50, height: 50, kind: "blocked", switchId: "gate-a" },
+      { x: 680, y: 245, width: 50, height: 50, kind: "blocked", switchId: "gate-b" }
+    ],
     water: [],
     rocks: [],
     mud: [
@@ -104,7 +112,7 @@ const LEVELS = [
       { x: 710, y: 70, width: 145, height: 150, kind: "danger" },
       { x: 710, y: 335, width: 145, height: 145, kind: "danger" }
     ],
-    tip: "TIP: Stay on wooden paths. Mud slows you; dangerous swamp zones block the way."
+    tip: "TIP: Step on the pressure plate, then press E near the wooden lever."
   },
   { name: "Cypress Hollow", objective: "Coming soon", requiredFireflies: 5 },
   { name: "The Sunken Ruins", objective: "Coming soon", requiredFireflies: 6 },
@@ -114,11 +122,14 @@ const LEVELS = [
 class Input {
   constructor() {
     this.keys = new Set();
+    this.pressedKeys = new Set();
     window.addEventListener("keydown", (event) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)) {
         event.preventDefault();
       }
-      this.keys.add(event.key.toLowerCase());
+      const key = event.key.toLowerCase();
+      if (!this.keys.has(key)) this.pressedKeys.add(key);
+      this.keys.add(key);
     });
     window.addEventListener("keyup", (event) => {
       this.keys.delete(event.key.toLowerCase());
@@ -127,6 +138,12 @@ class Input {
 
   isDown(...keys) {
     return keys.some((key) => this.keys.has(key));
+  }
+
+  isPressed(key) {
+    const pressed = this.pressedKeys.has(key);
+    this.pressedKeys.delete(key);
+    return pressed;
   }
 }
 
@@ -160,7 +177,7 @@ class Player {
     this.isRunning = false;
   }
 
-  update(deltaTime, input, obstacles, paths, mud) {
+  update(deltaTime, input, obstacles, paths, mud, activeSwitches) {
     let dx = 0;
     let dy = 0;
     if (input.isDown("arrowleft", "a")) dx -= 1;
@@ -209,9 +226,9 @@ class Player {
 
     const nextX = this.x + this.velocityX * deltaTime;
     const nextY = this.y + this.velocityY * deltaTime;
-    if (!this.collides(nextX, this.y, obstacles, paths)) this.x = nextX;
+    if (!this.collides(nextX, this.y, obstacles, paths, activeSwitches)) this.x = nextX;
     else this.velocityX = 0;
-    if (!this.collides(this.x, nextY, obstacles, paths)) this.y = nextY;
+    if (!this.collides(this.x, nextY, obstacles, paths, activeSwitches)) this.y = nextY;
     else this.velocityY = 0;
 
     this.x = Math.max(this.radius, Math.min(GAME_WIDTH - this.radius, this.x));
@@ -224,7 +241,7 @@ class Player {
     return target;
   }
 
-  collides(x, y, obstacles, paths) {
+  collides(x, y, obstacles, paths, activeSwitches) {
     const onPath = paths.some((path) =>
       x > path.x &&
       x < path.x + path.width &&
@@ -234,6 +251,7 @@ class Player {
 
     return obstacles.some((obstacle) => {
       if ((obstacle.kind === "water" || obstacle.kind === "danger") && onPath) return false;
+      if (obstacle.kind === "blocked" && activeSwitches.has(obstacle.switchId)) return false;
       if (obstacle.kind === "rock") {
         return Math.hypot(x - obstacle.x, y - obstacle.y) < this.radius + obstacle.radius;
       }
@@ -381,6 +399,7 @@ class Game {
     this.fireflies = [];
     this.enemies = [];
     this.collected = 0;
+    this.activeSwitches = new Set();
     this.loadLevel(0);
 
     startButton.addEventListener("click", () => {
@@ -404,6 +423,7 @@ class Game {
     this.fireflies = config.fireflies.map((item) => ({ ...item, collected: false }));
     this.enemies = config.enemies.map((item) => new Enemy(item));
     this.collected = 0;
+    this.activeSwitches.clear();
   }
 
   start() {
@@ -426,8 +446,21 @@ class Game {
 
   update(deltaTime) {
     const config = LEVELS[this.currentLevelIndex];
-    const obstacles = [...config.water, ...config.rocks, ...(config.dangerousZones || [])];
-    this.player.update(deltaTime, this.input, obstacles, config.paths, config.mud || []);
+    const obstacles = [
+      ...config.water,
+      ...config.rocks,
+      ...(config.dangerousZones || []),
+      ...(config.blockedPaths || [])
+    ];
+    this.player.update(
+      deltaTime,
+      this.input,
+      obstacles,
+      config.paths,
+      config.mud || [],
+      this.activeSwitches
+    );
+    this.updateSwitches(config);
     this.enemies.forEach((enemy) => enemy.update(deltaTime));
 
     this.fireflies.forEach((firefly) => {
@@ -455,6 +488,22 @@ class Game {
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
 
+  updateSwitches(config) {
+    const leverPressed = this.input.isPressed("e");
+    (config.switches || []).forEach((switched) => {
+      const near = this.distance(this.player, switched) < switched.radius + this.player.radius;
+      if (switched.type === "pressure" && near) {
+        this.activeSwitches.add(switched.target);
+      } else if (
+        switched.type === "lever" &&
+        near &&
+        leverPressed
+      ) {
+        this.activeSwitches.add(switched.target);
+      }
+    });
+  }
+
   finish(won, message, nextLevel = false) {
     this.state = "finished";
     screenMessage.classList.remove("hidden");
@@ -470,6 +519,12 @@ class Game {
     config.water.forEach((water) => this.drawWater(water));
     (config.dangerousZones || []).forEach((zone) => this.drawDangerousZone(zone));
     (config.mud || []).forEach((mud) => this.drawMud(mud));
+    (config.blockedPaths || []).forEach((blocked) =>
+      this.drawBlockedPath(blocked, this.activeSwitches.has(blocked.switchId))
+    );
+    (config.switches || []).forEach((switched) =>
+      this.drawSwitch(switched, this.activeSwitches.has(switched.target))
+    );
     config.grass.forEach((grass) => this.drawGrass(grass));
     config.safeZones.forEach((zone) => this.drawSafeZone(zone));
     config.paths.forEach((path) => this.drawPath(path));
@@ -534,6 +589,46 @@ class Game {
       context.arc(x, rect.y + rect.height / 2, 4, 0, Math.PI * 2);
       context.fill();
     }
+  }
+
+  drawBlockedPath(blocked, open) {
+      context.save();
+      context.fillStyle = open ? "rgba(95, 73, 48, 0.45)" : "#8b633d";
+      context.fillRect(blocked.x, blocked.y, blocked.width, blocked.height);
+      context.strokeStyle = open ? "#b79568" : "#d4ae72";
+      context.lineWidth = 3;
+      context.strokeRect(blocked.x + 2, blocked.y + 2, blocked.width - 4, blocked.height - 4);
+      if (open) {
+        context.fillStyle = "#d9ef77";
+        context.fillRect(blocked.x + 8, blocked.y + 22, blocked.width - 16, 6);
+      }
+      context.restore();
+  }
+
+  drawSwitch(switched, active) {
+      context.save();
+      context.translate(switched.x, switched.y);
+      if (switched.type === "pressure") {
+        context.fillStyle = active ? "#d9ef77" : "#738060";
+        context.fillRect(-18, -7, 36, 14);
+        context.strokeStyle = "#d8dfc4";
+        context.lineWidth = 2;
+        context.strokeRect(-18, -7, 36, 14);
+      } else {
+        context.fillStyle = "#6f4b2f";
+        context.fillRect(-4, -18, 8, 36);
+        context.strokeStyle = "#c5935d";
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(0, 0);
+        context.lineTo(active ? 22 : -22, active ? -14 : -14);
+        context.stroke();
+        context.fillStyle = active ? "#d9ef77" : "#d4ae72";
+        context.beginPath();
+        context.arc(active ? 22 : -22, -14, 7, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.restore();
   }
 
   drawDangerousZone(rect) {
