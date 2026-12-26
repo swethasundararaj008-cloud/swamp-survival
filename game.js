@@ -62,7 +62,50 @@ const LEVELS = [
       { x: 815, y: 220, radius: 20, kind: "rock" }
     ]
   },
-  { name: "Mire of Whispers", objective: "Coming soon", requiredFireflies: 4 },
+  {
+    name: "Mire of Whispers",
+    objective: "Follow the safe wooden path to the exit.",
+    requiredFireflies: 0,
+    playerStart: { x: 70, y: 270 },
+    exit: { x: 890, y: 270, radius: 32 },
+    fireflies: [],
+    enemies: [],
+    grass: [
+      { x: 75, y: 90, width: 80, height: 120 },
+      { x: 355, y: 90, width: 80, height: 120 },
+      { x: 650, y: 90, width: 80, height: 120 },
+      { x: 75, y: 350, width: 80, height: 120 },
+      { x: 355, y: 350, width: 80, height: 120 },
+      { x: 650, y: 350, width: 80, height: 120 }
+    ],
+    safeZones: [
+      { x: 70, y: 270, radius: 48, label: "START SAFE ZONE" },
+      { x: 890, y: 270, radius: 48, label: "EXIT SAFE ZONE" }
+    ],
+    paths: [
+      { x: 30, y: 245, width: 900, height: 50 },
+      { x: 285, y: 245, width: 50, height: 140 },
+      { x: 545, y: 155, width: 50, height: 140 },
+      { x: 545, y: 155, width: 230, height: 50 }
+    ],
+    water: [],
+    rocks: [],
+    mud: [
+      { x: 115, y: 160, width: 130, height: 62 },
+      { x: 350, y: 340, width: 160, height: 66 },
+      { x: 670, y: 160, width: 150, height: 62 },
+      { x: 735, y: 345, width: 130, height: 68 }
+    ],
+    dangerousZones: [
+      { x: 180, y: 70, width: 145, height: 150, kind: "danger" },
+      { x: 180, y: 335, width: 145, height: 145, kind: "danger" },
+      { x: 445, y: 70, width: 145, height: 150, kind: "danger" },
+      { x: 445, y: 335, width: 145, height: 145, kind: "danger" },
+      { x: 710, y: 70, width: 145, height: 150, kind: "danger" },
+      { x: 710, y: 335, width: 145, height: 145, kind: "danger" }
+    ],
+    tip: "TIP: Stay on wooden paths. Mud slows you; dangerous swamp zones block the way."
+  },
   { name: "Cypress Hollow", objective: "Coming soon", requiredFireflies: 5 },
   { name: "The Sunken Ruins", objective: "Coming soon", requiredFireflies: 6 },
   { name: "Heart of the Swamp", objective: "Coming soon", requiredFireflies: 7 }
@@ -117,7 +160,7 @@ class Player {
     this.isRunning = false;
   }
 
-  update(deltaTime, input, obstacles, paths) {
+  update(deltaTime, input, obstacles, paths, mud) {
     let dx = 0;
     let dy = 0;
     if (input.isDown("arrowleft", "a")) dx -= 1;
@@ -143,7 +186,13 @@ class Player {
       if (this.stamina === this.maxStamina) this.exhausted = false;
     }
 
-    const movementSpeed = this.isRunning ? this.runSpeed : this.speed;
+    const inMud = mud.some((area) =>
+      this.x > area.x &&
+      this.x < area.x + area.width &&
+      this.y > area.y &&
+      this.y < area.y + area.height
+    );
+    const movementSpeed = (this.isRunning ? this.runSpeed : this.speed) * (inMud ? 0.55 : 1);
     const targetX = dx * movementSpeed;
     const targetY = dy * movementSpeed;
     const acceleration = dx || dy ? this.acceleration : this.friction;
@@ -184,7 +233,7 @@ class Player {
     );
 
     return obstacles.some((obstacle) => {
-      if (obstacle.kind === "water" && onPath) return false;
+      if ((obstacle.kind === "water" || obstacle.kind === "danger") && onPath) return false;
       if (obstacle.kind === "rock") {
         return Math.hypot(x - obstacle.x, y - obstacle.y) < this.radius + obstacle.radius;
       }
@@ -335,7 +384,10 @@ class Game {
     this.loadLevel(0);
 
     startButton.addEventListener("click", () => {
-      if (this.state === "finished") this.restart();
+      if (this.state === "finished" && this.nextLevel) {
+        this.loadLevel(1);
+        this.start();
+      } else if (this.state === "finished") this.restart();
       else this.start();
     });
     window.addEventListener("keydown", (event) => {
@@ -374,8 +426,8 @@ class Game {
 
   update(deltaTime) {
     const config = LEVELS[this.currentLevelIndex];
-    const obstacles = [...config.water, ...config.rocks];
-    this.player.update(deltaTime, this.input, obstacles, config.paths);
+    const obstacles = [...config.water, ...config.rocks, ...(config.dangerousZones || [])];
+    this.player.update(deltaTime, this.input, obstacles, config.paths, config.mud || []);
     this.enemies.forEach((enemy) => enemy.update(deltaTime));
 
     this.fireflies.forEach((firefly) => {
@@ -390,12 +442,12 @@ class Game {
     );
     if (hitEnemy) this.finish(false, "The alligator got you!");
 
-    const shrine = config.shrine;
+    const exit = config.exit || config.shrine;
     if (
       this.collected >= config.requiredFireflies &&
-      this.distance(this.player, shrine) < shrine.radius
+      this.distance(this.player, exit) < exit.radius
     ) {
-      this.finish(true, "Level 1 complete!");
+      this.finish(true, `${config.name} complete!`, this.currentLevelIndex === 0);
     }
   }
 
@@ -403,23 +455,27 @@ class Game {
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
 
-  finish(won, message) {
+  finish(won, message, nextLevel = false) {
     this.state = "finished";
     screenMessage.classList.remove("hidden");
     screenMessage.querySelector("h2").textContent = won ? "You survived!" : "Swamped!";
     screenMessage.querySelector("p").textContent = message;
-    startButton.textContent = won ? "Play Again" : "Try Again";
+    this.nextLevel = nextLevel;
+    startButton.textContent = nextLevel ? "Enter Level 2" : won ? "Play Again" : "Try Again";
   }
 
   draw() {
     this.drawBackground();
     const config = LEVELS[this.currentLevelIndex];
     config.water.forEach((water) => this.drawWater(water));
+    (config.dangerousZones || []).forEach((zone) => this.drawDangerousZone(zone));
+    (config.mud || []).forEach((mud) => this.drawMud(mud));
     config.grass.forEach((grass) => this.drawGrass(grass));
     config.safeZones.forEach((zone) => this.drawSafeZone(zone));
     config.paths.forEach((path) => this.drawPath(path));
     config.rocks.forEach((rock) => this.drawRock(rock));
-    this.drawShrine(config.shrine);
+    if (config.exit) this.drawExit(config.exit);
+    else this.drawShrine(config.shrine);
     this.fireflies.forEach((firefly) => {
       if (!firefly.collected) this.drawFirefly(firefly);
     });
@@ -463,6 +519,34 @@ class Game {
       context.moveTo(rect.x + 12, y);
       context.quadraticCurveTo(rect.x + rect.width / 2, y - 8, rect.x + rect.width - 12, y);
       context.stroke();
+    }
+  }
+
+  drawMud(rect) {
+    context.fillStyle = "#6a4a2c";
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    context.strokeStyle = "rgba(190, 139, 82, 0.55)";
+    context.lineWidth = 2;
+    context.strokeRect(rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4);
+    context.fillStyle = "rgba(32, 24, 19, 0.35)";
+    for (let x = rect.x + 18; x < rect.x + rect.width; x += 30) {
+      context.beginPath();
+      context.arc(x, rect.y + rect.height / 2, 4, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  drawDangerousZone(rect) {
+    context.fillStyle = "#315144";
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    context.strokeStyle = "rgba(213, 94, 70, 0.58)";
+    context.lineWidth = 3;
+    context.strokeRect(rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4);
+    context.fillStyle = "rgba(213, 94, 70, 0.22)";
+    for (let x = rect.x + 18; x < rect.x + rect.width; x += 35) {
+      context.beginPath();
+      context.arc(x, rect.y + rect.height / 2, 7, 0, Math.PI * 2);
+      context.fill();
     }
   }
 
@@ -554,6 +638,17 @@ class Game {
     context.fillRect(shrine.x - 8, shrine.y + 3, 16, 23);
   }
 
+  drawExit(exit) {
+    context.fillStyle = "#b9c7a4";
+    context.fillRect(exit.x - 30, exit.y - 34, 60, 68);
+    context.fillStyle = "#314736";
+    context.fillRect(exit.x - 16, exit.y - 18, 32, 52);
+    context.fillStyle = "#d9ef77";
+    context.beginPath();
+    context.arc(exit.x, exit.y - 44, 7, 0, Math.PI * 2);
+    context.fill();
+  }
+
   drawFirefly(firefly) {
     context.save();
     context.shadowBlur = 18;
@@ -587,7 +682,7 @@ class Game {
     context.fillRect(18, GAME_HEIGHT - 52, 470, 34);
     context.fillStyle = "#d9ef77";
     context.font = "700 13px system-ui";
-    context.fillText("TIP: Follow wooden paths. Rocks and deep water block movement.", 34, GAME_HEIGHT - 30);
+    context.fillText(config.tip || "TIP: Follow wooden paths. Rocks and deep water block movement.", 34, GAME_HEIGHT - 30);
   }
 }
 
