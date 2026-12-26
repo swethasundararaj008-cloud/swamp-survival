@@ -68,6 +68,8 @@ const LEVELS = [
     requiredFireflies: 0,
     playerStart: { x: 70, y: 270 },
     exit: { x: 890, y: 270, radius: 32 },
+    timeLimit: 75,
+    resourceLimit: 3,
     fireflies: [],
     enemies: [],
     resources: [
@@ -406,6 +408,7 @@ class Game {
     this.enemies = [];
     this.collected = 0;
     this.resourcesCollected = { energy: 0, stamina: 0 };
+    this.timeRemaining = 0;
     this.activeSwitches = new Set();
     this.loadLevel(0);
 
@@ -432,6 +435,7 @@ class Game {
     this.enemies = config.enemies.map((item) => new Enemy(item));
     this.collected = 0;
     this.resourcesCollected = { energy: 0, stamina: 0 };
+    this.timeRemaining = config.timeLimit || 0;
     this.activeSwitches.clear();
   }
 
@@ -455,6 +459,13 @@ class Game {
 
   update(deltaTime) {
     const config = LEVELS[this.currentLevelIndex];
+    if (config.timeLimit) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - deltaTime);
+      if (this.timeRemaining === 0) {
+        this.finish(false, "The swamp closed in before you reached the exit.");
+        return;
+      }
+    }
     const obstacles = [
       ...config.water,
       ...config.rocks,
@@ -483,6 +494,14 @@ class Game {
       if (!resource.collected && this.distance(this.player, resource) < 27) {
         resource.collected = true;
         this.resourcesCollected[resource.type] += 1;
+        if (
+          this.resourcesCollected.energy + this.resourcesCollected.stamina >
+          config.resourceLimit
+        ) {
+          this.resourcesCollected[resource.type] -= 1;
+          resource.collected = false;
+          return;
+        }
         this.player.stamina = Math.min(
           this.player.maxStamina,
           this.player.stamina + (resource.type === "energy" ? 20 : 40)
@@ -500,7 +519,12 @@ class Game {
       this.collected >= config.requiredFireflies &&
       this.distance(this.player, exit) < exit.radius
     ) {
-      this.finish(true, `${config.name} complete!`, this.currentLevelIndex === 0);
+      this.finish(
+        true,
+        `${config.name} complete!`,
+        this.currentLevelIndex === 0,
+        config.timeLimit ? Math.ceil(this.timeRemaining) : null
+      );
     }
   }
 
@@ -524,11 +548,15 @@ class Game {
     });
   }
 
-  finish(won, message, nextLevel = false) {
+  finish(won, message, nextLevel = false, timeLeft = null) {
     this.state = "finished";
     screenMessage.classList.remove("hidden");
-    screenMessage.querySelector("h2").textContent = won ? "You survived!" : "Swamped!";
+    screenMessage.querySelector("h2").textContent = won ? "Level Complete" : "Swamped!";
     screenMessage.querySelector("p").textContent = message;
+    if (won && timeLeft !== null) {
+      screenMessage.querySelector("p").textContent =
+        `${message} Time remaining: ${timeLeft}s`;
+    }
     this.nextLevel = nextLevel;
     startButton.textContent = nextLevel ? "Enter Level 2" : won ? "Play Again" : "Try Again";
   }
@@ -797,13 +825,21 @@ class Game {
     const energyTotal = (config.resources || []).filter((item) => item.type === "energy").length;
     const staminaTotal = (config.resources || []).filter((item) => item.type === "stamina").length;
     context.fillStyle = "rgba(5, 25, 17, 0.84)";
-    context.fillRect(18, 18, 250, 108);
+    context.fillRect(18, 18, 250, 126);
     context.fillStyle = "#e8f4dc";
     context.font = "700 15px system-ui";
     context.fillText(config.name, 34, 43);
     context.fillStyle = "#b9ceaa";
     context.font = "14px system-ui";
     context.fillText(`Fireflies: ${this.collected} / ${config.requiredFireflies}`, 34, 68);
+
+    if (config.timeLimit) {
+      context.fillStyle = this.timeRemaining < 15 ? "#ef7869" : "#d9ef77";
+      context.font = "700 14px system-ui";
+      context.textAlign = "right";
+      context.fillText(`TIME ${Math.ceil(this.timeRemaining)}s`, 250, 43);
+      context.textAlign = "left";
+    }
 
     context.fillStyle = "#b9ceaa";
     context.font = "700 12px system-ui";
@@ -820,6 +856,18 @@ class Game {
       34,
       119
     );
+
+    if (config.resourceLimit) {
+      const resourceCount =
+        this.resourcesCollected.energy + this.resourcesCollected.stamina;
+      context.fillStyle = "#b9ceaa";
+      context.font = "700 12px system-ui";
+      context.fillText(
+        `SUPPLY LIMIT ${resourceCount}/${config.resourceLimit}`,
+        34,
+        136
+      );
+    }
 
     context.fillStyle = "rgba(5, 25, 17, 0.84)";
     context.fillRect(18, GAME_HEIGHT - 52, 470, 34);
