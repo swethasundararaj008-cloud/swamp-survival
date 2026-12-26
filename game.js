@@ -27,9 +27,39 @@ const LEVELS = [
       { x: 390, y: 256, radius: 19, patrolX: 310, patrolY: 256, speed: 68 },
       { x: 635, y: 390, radius: 19, patrolX: 635, patrolY: 330, speed: 54 }
     ],
+    grass: [
+      { x: 215, y: 90, width: 120, height: 110 },
+      { x: 485, y: 90, width: 35, height: 130 },
+      { x: 580, y: 90, width: 30, height: 130 },
+      { x: 215, y: 345, width: 130, height: 95 },
+      { x: 485, y: 350, width: 35, height: 110 },
+      { x: 580, y: 350, width: 30, height: 110 }
+    ],
+    safeZones: [
+      { x: 82, y: 270, radius: 58, label: "START SAFE ZONE" },
+      { x: 856, y: 270, radius: 58, label: "SHRINE SAFE ZONE" }
+    ],
+    paths: [
+      { x: 40, y: 245, width: 880, height: 50 },
+      { x: 255, y: 130, width: 50, height: 330 },
+      { x: 520, y: 80, width: 50, height: 380 },
+      { x: 520, y: 150, width: 300, height: 50 },
+      { x: 760, y: 150, width: 50, height: 180 }
+    ],
     water: [
-      { x: 155, y: 360, width: 220, height: 92 },
-      { x: 560, y: 78, width: 255, height: 65 }
+      { x: 0, y: 75, width: 200, height: 150, kind: "water" },
+      { x: 350, y: 75, width: 120, height: 125, kind: "water" },
+      { x: 620, y: 75, width: 260, height: 130, kind: "water" },
+      { x: 0, y: 320, width: 200, height: 125, kind: "water" },
+      { x: 360, y: 340, width: 120, height: 110, kind: "water" },
+      { x: 620, y: 320, width: 260, height: 125, kind: "water" }
+    ],
+    rocks: [
+      { x: 190, y: 225, radius: 22, kind: "rock" },
+      { x: 325, y: 385, radius: 22, kind: "rock" },
+      { x: 460, y: 225, radius: 24, kind: "rock" },
+      { x: 580, y: 430, radius: 22, kind: "rock" },
+      { x: 815, y: 220, radius: 20, kind: "rock" }
     ]
   },
   { name: "Mire of Whispers", objective: "Coming soon", requiredFireflies: 4 },
@@ -87,7 +117,7 @@ class Player {
     this.isRunning = false;
   }
 
-  update(deltaTime, input, obstacles) {
+  update(deltaTime, input, obstacles, paths) {
     let dx = 0;
     let dy = 0;
     if (input.isDown("arrowleft", "a")) dx -= 1;
@@ -130,9 +160,9 @@ class Player {
 
     const nextX = this.x + this.velocityX * deltaTime;
     const nextY = this.y + this.velocityY * deltaTime;
-    if (!this.collides(nextX, this.y, obstacles)) this.x = nextX;
+    if (!this.collides(nextX, this.y, obstacles, paths)) this.x = nextX;
     else this.velocityX = 0;
-    if (!this.collides(this.x, nextY, obstacles)) this.y = nextY;
+    if (!this.collides(this.x, nextY, obstacles, paths)) this.y = nextY;
     else this.velocityY = 0;
 
     this.x = Math.max(this.radius, Math.min(GAME_WIDTH - this.radius, this.x));
@@ -145,13 +175,26 @@ class Player {
     return target;
   }
 
-  collides(x, y, obstacles) {
-    return obstacles.some((rect) =>
-      x + this.radius > rect.x &&
-      x - this.radius < rect.x + rect.width &&
-      y + this.radius > rect.y &&
-      y - this.radius < rect.y + rect.height
+  collides(x, y, obstacles, paths) {
+    const onPath = paths.some((path) =>
+      x > path.x &&
+      x < path.x + path.width &&
+      y > path.y &&
+      y < path.y + path.height
     );
+
+    return obstacles.some((obstacle) => {
+      if (obstacle.kind === "water" && onPath) return false;
+      if (obstacle.kind === "rock") {
+        return Math.hypot(x - obstacle.x, y - obstacle.y) < this.radius + obstacle.radius;
+      }
+      return (
+        x + this.radius > obstacle.x &&
+        x - this.radius < obstacle.x + obstacle.width &&
+        y + this.radius > obstacle.y &&
+        y - this.radius < obstacle.y + obstacle.height
+      );
+    });
   }
 
   draw(ctx) {
@@ -331,7 +374,8 @@ class Game {
 
   update(deltaTime) {
     const config = LEVELS[this.currentLevelIndex];
-    this.player.update(deltaTime, this.input, config.water);
+    const obstacles = [...config.water, ...config.rocks];
+    this.player.update(deltaTime, this.input, obstacles, config.paths);
     this.enemies.forEach((enemy) => enemy.update(deltaTime));
 
     this.fireflies.forEach((firefly) => {
@@ -371,6 +415,10 @@ class Game {
     this.drawBackground();
     const config = LEVELS[this.currentLevelIndex];
     config.water.forEach((water) => this.drawWater(water));
+    config.grass.forEach((grass) => this.drawGrass(grass));
+    config.safeZones.forEach((zone) => this.drawSafeZone(zone));
+    config.paths.forEach((path) => this.drawPath(path));
+    config.rocks.forEach((rock) => this.drawRock(rock));
     this.drawShrine(config.shrine);
     this.fireflies.forEach((firefly) => {
       if (!firefly.collected) this.drawFirefly(firefly);
@@ -418,6 +466,80 @@ class Game {
     }
   }
 
+  drawGrass(rect) {
+    context.fillStyle = "#3f7045";
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    context.strokeStyle = "rgba(169, 205, 111, 0.22)";
+    context.lineWidth = 2;
+    for (let x = rect.x + 12; x < rect.x + rect.width; x += 28) {
+      for (let y = rect.y + 12; y < rect.y + rect.height; y += 26) {
+        context.beginPath();
+        context.moveTo(x, y + 5);
+        context.lineTo(x - 3, y - 3);
+        context.moveTo(x, y + 5);
+        context.lineTo(x + 4, y - 2);
+        context.stroke();
+      }
+    }
+  }
+
+  drawSafeZone(zone) {
+    context.save();
+    context.fillStyle = "rgba(178, 221, 120, 0.13)";
+    context.strokeStyle = "rgba(219, 239, 119, 0.45)";
+    context.setLineDash([7, 7]);
+    context.beginPath();
+    context.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = "#d9ef77";
+    context.font = "700 11px system-ui";
+    context.textAlign = "center";
+    context.fillText(zone.label, zone.x, zone.y - zone.radius - 8);
+    context.restore();
+  }
+
+  drawPath(rect) {
+    context.fillStyle = "#7f5f3b";
+    context.fillRect(rect.x, rect.y, rect.width, rect.height);
+    context.strokeStyle = "#b58a55";
+    context.lineWidth = 2;
+    context.strokeRect(rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4);
+
+    context.strokeStyle = "rgba(47, 33, 22, 0.55)";
+    context.lineWidth = 1;
+    const horizontal = rect.width > rect.height;
+    const length = horizontal ? rect.width : rect.height;
+    for (let offset = 18; offset < length; offset += 26) {
+      context.beginPath();
+      if (horizontal) {
+        context.moveTo(rect.x + offset, rect.y + 7);
+        context.lineTo(rect.x + offset, rect.y + rect.height - 7);
+      } else {
+        context.moveTo(rect.x + 7, rect.y + offset);
+        context.lineTo(rect.x + rect.width - 7, rect.y + offset);
+      }
+      context.stroke();
+    }
+  }
+
+  drawRock(rock) {
+    context.fillStyle = "#657166";
+    context.beginPath();
+    context.arc(rock.x, rock.y, rock.radius, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#879083";
+    context.beginPath();
+    context.arc(rock.x - 5, rock.y - 6, rock.radius * 0.48, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#424c45";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(rock.x, rock.y, rock.radius, 0.2, Math.PI * 1.45);
+    context.stroke();
+  }
+
   drawShrine(shrine) {
     context.fillStyle = "#8b8f67";
     context.fillRect(shrine.x - 28, shrine.y - 17, 56, 43);
@@ -460,6 +582,12 @@ class Game {
     context.fillRect(34, 94, 218, 8);
     context.fillStyle = this.player.stamina < 25 ? "#ef7869" : "#d9ef77";
     context.fillRect(34, 94, 218 * (this.player.stamina / this.player.maxStamina), 8);
+
+    context.fillStyle = "rgba(5, 25, 17, 0.84)";
+    context.fillRect(18, GAME_HEIGHT - 52, 470, 34);
+    context.fillStyle = "#d9ef77";
+    context.font = "700 13px system-ui";
+    context.fillText("TIP: Follow wooden paths. Rocks and deep water block movement.", 34, GAME_HEIGHT - 30);
   }
 }
 
